@@ -1,0 +1,64 @@
+# 云端打包 iPhone App → 产出 .ipa → Sideloadly 侧载
+# 触发方式:
+#   1) 手动: 仓库 Actions 页 → Build iOS IPA → Run workflow
+#   2) 自动: push 到 main 且改动 ios-app/ 时触发
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/build-ipa.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        working-directory: ios-app
+        run: xcodegen generate
+
+      - name: 编译 (未签名, 真机 arm64)
+        working-directory: ios-app
+        run: |
+          xcodebuild \
+            -project PokerDecision.xcodeproj \
+            -scheme PokerDecision \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: 打包成 ipa (Payload 目录结构)
+        working-directory: ios-app
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/PokerDecision.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "!! 编译产物不存在: $APP_PATH"
+            find build -maxdepth 4 -name "*.app" -type d 2>/dev/null || true
+            exit 1
+          fi
+          rm -rf Payload PokerDecision.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -qry PokerDecision.ipa Payload
+          echo "== ipa 信息 =="
+          ls -lh PokerDecision.ipa
+
+      - name: 上传 ipa 产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokerDecision-ipa
+          path: ios-app/PokerDecision.ipa
+          retention-days: 7
