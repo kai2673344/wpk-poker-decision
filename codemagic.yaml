@@ -1,0 +1,51 @@
+# Codemagic 编译配置 —— 免费 macOS 环境产出未签名 IPA
+# 用法: 注册 codemagic.io -> 连接本 GitHub 仓库 -> Codemagic 自动读取此文件并构建
+# 产出: ios-app/PokerDecision.ipa (未签名, 之后用 Sideloadly 签名安装)
+
+workflows:
+  build-ios:
+    name: Build PokerDecision IPA
+    instance_type: mac_mini_m1
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install xcodegen
+        script: brew install xcodegen
+
+      - name: Generate Xcode project
+        script: |
+          cd ios-app
+          xcodegen generate
+
+      - name: Build unsigned app
+        script: |
+          cd ios-app
+          xcodebuild \
+            -project PokerDecision.xcodeproj \
+            -scheme PokerDecision \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        script: |
+          cd ios-app
+          APP_PATH="build/Build/Products/Release-iphoneos/PokerDecision.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "!! 编译产物不存在: $APP_PATH"
+            find build -maxdepth 4 -name "*.app" -type d 2>/dev/null || true
+            exit 1
+          fi
+          rm -rf Payload PokerDecision.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -qry PokerDecision.ipa Payload
+          echo "== IPA 生成完毕 =="
+          ls -lh PokerDecision.ipa
+
+    artifacts:
+      - ios-app/PokerDecision.ipa
